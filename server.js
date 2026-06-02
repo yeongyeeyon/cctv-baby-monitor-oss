@@ -3,7 +3,6 @@ const session = require('express-session');
 const bcrypt = require('bcryptjs');
 const path = require('path');
 const http = require('http');
-const https = require('https');
 const crypto = require('crypto');
 const WebSocket = require('ws');
 const MemoryStore = require('memorystore')(session);
@@ -23,58 +22,24 @@ if (!ADMIN_PASSWORD_HASH) {
     throw new Error('ADMIN_PASSWORD_HASH is required. Generate one with bcrypt before starting the server.');
 }
 
-// TURN server configuration (set in environment variables)
-// ExpressTURN (1000 GB/month free) - COMMENTED OUT, using Cloudflare instead
-// const EXPRESS_TURN_URL = process.env.EXPRESS_TURN_URL;
-// const EXPRESS_TURN_USER = process.env.EXPRESS_TURN_USER;
-// const EXPRESS_TURN_PASS = process.env.EXPRESS_TURN_PASS;
+function getConfiguredTurnServers() {
+    const urls = (process.env.TURN_URLS || '')
+        .split(',')
+        .map((url) => url.trim())
+        .filter(Boolean);
 
-// Cloudflare TURN - fetched dynamically from their speed test endpoint
-// Enterprise-grade, free, supports TURNS on port 5349 (bypasses carrier blocks)
-let cloudflareTurnCredentials = null;
-let cloudflareTurnLastFetch = 0;
-const CLOUDFLARE_TURN_CACHE_MS = 30 * 60 * 1000; // Cache for 30 minutes
-
-async function fetchCloudflareTurnCredentials() {
-    const now = Date.now();
-
-    // Return cached credentials if still valid
-    if (cloudflareTurnCredentials && (now - cloudflareTurnLastFetch) < CLOUDFLARE_TURN_CACHE_MS) {
-        return cloudflareTurnCredentials;
-    }
-
-    try {
-        console.log('🔄 Fetching fresh Cloudflare TURN credentials...');
-        const response = await fetch('https://speed.cloudflare.com/turn-creds');
-
-        if (!response.ok) {
-            throw new Error(`HTTP ${response.status}`);
-        }
-
-        const data = await response.json();
-
-        // Extract credentials from Cloudflare response
-        if (data.iceServers && data.iceServers.length > 0) {
-            cloudflareTurnCredentials = data.iceServers;
-            cloudflareTurnLastFetch = now;
-            console.log('✅ Cloudflare TURN credentials fetched successfully');
-            return cloudflareTurnCredentials;
-        } else {
-            throw new Error('No iceServers in response');
-        }
-    } catch (error) {
-        console.error('❌ Failed to fetch Cloudflare TURN credentials:', error.message);
-
-        // Return cached credentials if available (even if expired)
-        if (cloudflareTurnCredentials) {
-            console.log('⚠️ Using cached Cloudflare TURN credentials');
-            return cloudflareTurnCredentials;
-        }
-        console.log('No TURN credentials available; falling back to STUN-only WebRTC.');
+    if (urls.length === 0) {
         return [];
     }
-}
 
+    const server = { urls };
+    if (process.env.TURN_USERNAME && process.env.TURN_CREDENTIAL) {
+        server.username = process.env.TURN_USERNAME;
+        server.credential = process.env.TURN_CREDENTIAL;
+    }
+
+    return [server];
+}
 // Create HTTP server
 const server = http.createServer(app);
 
@@ -450,31 +415,8 @@ app.get('/api/stream-status', (req, res) => {
 });
 
 // API endpoint for TURN credentials (clients fetch from here)
-// Now uses Cloudflare TURN with dynamic credential fetching
-app.get('/api/turn-credentials', async (req, res) => {
-    try {
-        const turnServers = await fetchCloudflareTurnCredentials();
-        res.json(turnServers);
-    } catch (error) {
-        console.error('Error getting TURN credentials:', error);
-        res.json([]); // Return empty on error (will use STUN only)
-    }
-
-    // OLD: ExpressTURN (commented out)
-    // if (EXPRESS_TURN_URL && EXPRESS_TURN_USER && EXPRESS_TURN_PASS) {
-    //     res.json([
-    //         {
-    //             urls: `turn:${EXPRESS_TURN_URL}`,
-    //             username: EXPRESS_TURN_USER,
-    //             credential: EXPRESS_TURN_PASS
-    //         },
-    //         {
-    //             urls: `turn:${EXPRESS_TURN_URL}?transport=tcp`,
-    //             username: EXPRESS_TURN_USER,
-    //             credential: EXPRESS_TURN_PASS
-    //         }
-    //     ]);
-    // }
+app.get('/api/turn-credentials', (req, res) => {
+    res.json(getConfiguredTurnServers());
 });
 
 // Protected routes - only broadcast requires login

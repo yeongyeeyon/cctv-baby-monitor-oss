@@ -239,6 +239,181 @@
             pointer-events: none;
             margin-left: 4px;
         }
+        .safety-panel {
+            margin-top: 24px;
+            background: var(--glass-bg);
+            backdrop-filter: blur(20px);
+            border: 1px solid var(--glass-border);
+            border-radius: 18px;
+            overflow: hidden;
+        }
+
+        .safety-panel-header {
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 16px;
+            padding: 20px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+        }
+
+        .safety-panel-title h2 {
+            font-size: 1.05rem;
+            font-weight: 600;
+            margin-bottom: 4px;
+        }
+
+        .safety-panel-title p {
+            color: var(--text-secondary);
+            font-size: 0.82rem;
+            line-height: 1.4;
+        }
+
+        .safety-toggle {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            cursor: pointer;
+            color: var(--text-primary);
+            font-size: 0.85rem;
+            white-space: nowrap;
+        }
+
+        .safety-toggle input {
+            width: 18px;
+            height: 18px;
+            accent-color: #10b981;
+        }
+
+        .safety-meters {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 14px;
+            padding: 20px;
+        }
+
+        .safety-meter {
+            background: rgba(0, 0, 0, 0.18);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            border-radius: 12px;
+            padding: 14px;
+        }
+
+        .safety-meter-label {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            color: var(--text-secondary);
+            font-size: 0.78rem;
+            margin-bottom: 10px;
+        }
+
+        .safety-meter-value {
+            color: var(--text-primary);
+            font-variant-numeric: tabular-nums;
+        }
+
+        .safety-meter-bar {
+            height: 8px;
+            overflow: hidden;
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.1);
+        }
+
+        .safety-meter-fill {
+            width: 0%;
+            height: 100%;
+            border-radius: inherit;
+            background: linear-gradient(90deg, #10b981, #f59e0b);
+            transition: width 0.2s ease;
+        }
+
+        .event-timeline {
+            padding: 0 20px 20px;
+        }
+
+        .event-timeline-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 12px;
+            color: var(--text-secondary);
+            font-size: 0.78rem;
+        }
+
+        .event-clear-btn {
+            background: transparent;
+            color: var(--text-secondary);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            border-radius: 999px;
+            padding: 6px 10px;
+            cursor: pointer;
+            font: inherit;
+        }
+
+        .event-clear-btn:hover {
+            color: var(--text-primary);
+            border-color: rgba(255, 255, 255, 0.28);
+        }
+
+        .event-list {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            max-height: 220px;
+            overflow: auto;
+        }
+
+        .event-item {
+            display: grid;
+            grid-template-columns: 76px 1fr;
+            gap: 10px;
+            padding: 10px 12px;
+            background: rgba(0, 0, 0, 0.16);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            border-radius: 10px;
+        }
+
+        .event-time {
+            color: var(--text-secondary);
+            font-size: 0.76rem;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .event-title {
+            color: var(--text-primary);
+            font-size: 0.85rem;
+            font-weight: 600;
+        }
+
+        .event-detail {
+            color: var(--text-secondary);
+            font-size: 0.76rem;
+            margin-top: 2px;
+        }
+
+        .event-empty {
+            color: var(--text-secondary);
+            font-size: 0.82rem;
+            padding: 14px 12px;
+            background: rgba(0, 0, 0, 0.12);
+            border-radius: 10px;
+        }
+
+        @media (max-width: 640px) {
+            .safety-panel-header {
+                flex-direction: column;
+            }
+
+            .safety-meters {
+                grid-template-columns: 1fr;
+            }
+
+            .event-item {
+                grid-template-columns: 1fr;
+                gap: 4px;
+            }
+        }
     </style>
 </head>
 
@@ -307,6 +482,48 @@
                     </div>
                 </div>
             </article>
+        </section>
+
+        <section class="safety-panel" aria-labelledby="safetyPanelTitle">
+            <div class="safety-panel-header">
+                <div class="safety-panel-title">
+                    <h2 id="safetyPanelTitle">Local Safety Events</h2>
+                    <p>Motion and noise detection run in this browser. Video and audio are not uploaded or stored.</p>
+                </div>
+                <label class="safety-toggle">
+                    <input type="checkbox" id="safetyDetectionToggle" checked>
+                    Detection on
+                </label>
+            </div>
+            <div class="safety-meters">
+                <div class="safety-meter">
+                    <div class="safety-meter-label">
+                        <span>Motion</span>
+                        <span class="safety-meter-value" id="motionValue">0%</span>
+                    </div>
+                    <div class="safety-meter-bar">
+                        <div class="safety-meter-fill" id="motionFill"></div>
+                    </div>
+                </div>
+                <div class="safety-meter">
+                    <div class="safety-meter-label">
+                        <span>Noise</span>
+                        <span class="safety-meter-value" id="noiseValue">0%</span>
+                    </div>
+                    <div class="safety-meter-bar">
+                        <div class="safety-meter-fill" id="noiseFill"></div>
+                    </div>
+                </div>
+            </div>
+            <div class="event-timeline">
+                <div class="event-timeline-header">
+                    <span>Recent events</span>
+                    <button class="event-clear-btn" id="clearEventsBtn" type="button">Clear</button>
+                </div>
+                <div class="event-list" id="eventList" aria-live="polite">
+                    <div class="event-empty" id="eventEmpty">No safety events yet.</div>
+                </div>
+            </div>
         </section>
     </div>
 

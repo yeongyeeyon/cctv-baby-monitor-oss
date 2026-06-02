@@ -1,0 +1,8 @@
+node_modules
+.git
+.env
+npm-debug.log
+*.log
+server.out
+server.err
+server.pid

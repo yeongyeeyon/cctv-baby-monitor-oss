@@ -12,6 +12,14 @@ const audioControls = document.getElementById('audioControls');
 const muteBtn = document.getElementById('muteBtn');
 const volumeIcon = document.getElementById('volumeIcon');
 const volumeSlider = document.getElementById('volumeSlider');
+const safetyDetectionToggle = document.getElementById('safetyDetectionToggle');
+const motionValue = document.getElementById('motionValue');
+const motionFill = document.getElementById('motionFill');
+const noiseValue = document.getElementById('noiseValue');
+const noiseFill = document.getElementById('noiseFill');
+const eventList = document.getElementById('eventList');
+const eventEmpty = document.getElementById('eventEmpty');
+const clearEventsBtn = document.getElementById('clearEventsBtn');
 
 // State
 let ws = null;
@@ -109,6 +117,28 @@ function requestStream(reason) {
 // Selected quality preset (viewer preference)
 let preferredQuality = localStorage.getItem('viewerQuality') || 'medium';
 
+// Local safety detection. This runs only in the viewer browser and does not upload media.
+const SAFETY_EVENT_LIMIT = 40;
+const MOTION_THRESHOLD = 14;
+const NOISE_THRESHOLD = 32;
+const MOTION_COOLDOWN_MS = 15000;
+const NOISE_COOLDOWN_MS = 15000;
+const STREAM_OFFLINE_COOLDOWN_MS = 10000;
+let safetyDetectionEnabled = localStorage.getItem('safetyDetectionEnabled') !== 'false';
+let safetyEvents = [];
+let motionTimer = null;
+let noiseTimer = null;
+let motionCanvas = null;
+let motionContext = null;
+let previousMotionFrame = null;
+let audioContext = null;
+let audioAnalyser = null;
+let audioSource = null;
+let audioBuffer = null;
+let lastMotionEventAt = 0;
+let lastNoiseEventAt = 0;
+let lastOfflineEventAt = 0;
+
 // BEST PRACTICE: Detect mobile network for adaptive configuration
 const isMobileNetwork = () => {
     const connection = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
@@ -141,6 +171,227 @@ function buildRtcConfig() {
     const cfg = JSON.parse(JSON.stringify(rtcConfig));
     cfg.iceTransportPolicy = desiredIceTransportPolicy;
     return cfg;
+}
+
+function formatEventTime(date) {
+    return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+}
+
+function renderSafetyEvents() {
+    if (!eventList || !eventEmpty) return;
+
+    eventList.innerHTML = '';
+    if (safetyEvents.length === 0) {
+        eventList.appendChild(eventEmpty);
+        eventEmpty.style.display = 'block';
+        return;
+    }
+
+    eventEmpty.style.display = 'none';
+    safetyEvents.forEach((event) => {
+        const item = document.createElement('div');
+        item.className = 'event-item';
+
+        const time = document.createElement('div');
+        time.className = 'event-time';
+        time.textContent = formatEventTime(event.time);
+
+        const body = document.createElement('div');
+        const title = document.createElement('div');
+        title.className = 'event-title';
+        title.textContent = event.title;
+
+        const detail = document.createElement('div');
+        detail.className = 'event-detail';
+        detail.textContent = event.detail;
+
+        body.appendChild(title);
+        body.appendChild(detail);
+        item.appendChild(time);
+        item.appendChild(body);
+        eventList.appendChild(item);
+    });
+}
+
+function addSafetyEvent(title, detail) {
+    safetyEvents.unshift({
+        title,
+        detail,
+        time: new Date()
+    });
+
+    safetyEvents = safetyEvents.slice(0, SAFETY_EVENT_LIMIT);
+    renderSafetyEvents();
+}
+
+function updateSafetyMeter(valueEl, fillEl, value) {
+    if (!valueEl || !fillEl) return;
+    const clamped = Math.max(0, Math.min(100, Math.round(value)));
+    valueEl.textContent = clamped + '%';
+    fillEl.style.width = clamped + '%';
+}
+
+function resetSafetyMeters() {
+    updateSafetyMeter(motionValue, motionFill, 0);
+    updateSafetyMeter(noiseValue, noiseFill, 0);
+}
+
+function analyzeMotionFrame() {
+    if (!safetyDetectionEnabled || !streamVideo || streamVideo.readyState < 2 || streamVideo.videoWidth === 0) {
+        return;
+    }
+
+    if (!motionCanvas) {
+        motionCanvas = document.createElement('canvas');
+        motionCanvas.width = 96;
+        motionCanvas.height = 54;
+        motionContext = motionCanvas.getContext('2d', { willReadFrequently: true });
+    }
+
+    motionContext.drawImage(streamVideo, 0, 0, motionCanvas.width, motionCanvas.height);
+    const current = motionContext.getImageData(0, 0, motionCanvas.width, motionCanvas.height).data;
+
+    if (!previousMotionFrame) {
+        previousMotionFrame = new Uint8ClampedArray(current);
+        return;
+    }
+
+    let changedPixels = 0;
+    const pixelCount = current.length / 4;
+
+    for (let i = 0; i < current.length; i += 4) {
+        const delta =
+            Math.abs(current[i] - previousMotionFrame[i]) +
+            Math.abs(current[i + 1] - previousMotionFrame[i + 1]) +
+            Math.abs(current[i + 2] - previousMotionFrame[i + 2]);
+
+        if (delta > 70) {
+            changedPixels += 1;
+        }
+    }
+
+    previousMotionFrame.set(current);
+    const motionScore = (changedPixels / pixelCount) * 100;
+    updateSafetyMeter(motionValue, motionFill, motionScore);
+
+    const now = Date.now();
+    if (motionScore >= MOTION_THRESHOLD && now - lastMotionEventAt > MOTION_COOLDOWN_MS) {
+        lastMotionEventAt = now;
+        addSafetyEvent('Motion detected', Math.round(motionScore) + '% frame change');
+    }
+}
+
+function setupAudioAnalysis(stream) {
+    const audioTracks = stream.getAudioTracks();
+    if (audioTracks.length === 0 || (typeof AudioContext === 'undefined' && typeof webkitAudioContext === 'undefined')) {
+        return false;
+    }
+
+    try {
+        cleanupAudioAnalysis();
+        const AudioContextCtor = window.AudioContext || window.webkitAudioContext;
+        audioContext = new AudioContextCtor();
+        audioSource = audioContext.createMediaStreamSource(new MediaStream(audioTracks));
+        audioAnalyser = audioContext.createAnalyser();
+        audioAnalyser.fftSize = 1024;
+        audioSource.connect(audioAnalyser);
+        audioBuffer = new Uint8Array(audioAnalyser.fftSize);
+
+        if (audioContext.state === 'suspended') {
+            audioContext.resume().catch(() => {
+                console.warn('Audio analysis will start after browser audio unlocks.');
+            });
+        }
+        return true;
+    } catch (error) {
+        console.warn('Audio analysis unavailable:', error);
+        return false;
+    }
+}
+
+function analyzeNoiseLevel() {
+    if (!safetyDetectionEnabled || !audioAnalyser || !audioBuffer) {
+        return;
+    }
+
+    audioAnalyser.getByteTimeDomainData(audioBuffer);
+    let sumSquares = 0;
+    for (let i = 0; i < audioBuffer.length; i += 1) {
+        const centered = (audioBuffer[i] - 128) / 128;
+        sumSquares += centered * centered;
+    }
+
+    const rms = Math.sqrt(sumSquares / audioBuffer.length);
+    const noiseScore = Math.min(100, rms * 220);
+    updateSafetyMeter(noiseValue, noiseFill, noiseScore);
+
+    const now = Date.now();
+    if (noiseScore >= NOISE_THRESHOLD && now - lastNoiseEventAt > NOISE_COOLDOWN_MS) {
+        lastNoiseEventAt = now;
+        addSafetyEvent('Noise spike detected', Math.round(noiseScore) + '% audio level');
+    }
+}
+
+function startSafetyDetection(stream) {
+    stopSafetyDetection(false);
+
+    if (!safetyDetectionEnabled || !streamVideo || !stream) {
+        resetSafetyMeters();
+        return;
+    }
+
+    previousMotionFrame = null;
+    motionTimer = setInterval(analyzeMotionFrame, 800);
+
+    if (setupAudioAnalysis(stream)) {
+        noiseTimer = setInterval(analyzeNoiseLevel, 500);
+    }
+}
+
+function cleanupAudioAnalysis() {
+    if (audioSource) {
+        try {
+            audioSource.disconnect();
+        } catch (error) {
+            // Ignore disconnect errors during teardown.
+        }
+    }
+
+    if (audioContext) {
+        audioContext.close().catch(() => {});
+    }
+
+    audioContext = null;
+    audioSource = null;
+    audioAnalyser = null;
+    audioBuffer = null;
+}
+
+function stopSafetyDetection(resetMeters = true) {
+    if (motionTimer) {
+        clearInterval(motionTimer);
+        motionTimer = null;
+    }
+
+    if (noiseTimer) {
+        clearInterval(noiseTimer);
+        noiseTimer = null;
+    }
+
+    previousMotionFrame = null;
+    cleanupAudioAnalysis();
+
+    if (resetMeters) {
+        resetSafetyMeters();
+    }
+}
+
+function recordStreamOfflineEvent(reason) {
+    const now = Date.now();
+    if (now - lastOfflineEventAt > STREAM_OFFLINE_COOLDOWN_MS) {
+        lastOfflineEventAt = now;
+        addSafetyEvent('Stream offline', reason);
+    }
 }
 
 // Fetch TURN credentials from server (only for mobile on cellular - saves bandwidth costs)
@@ -690,6 +941,7 @@ async function handleOffer(offer, generation) {
             streamVideo.srcObject = remoteStream;
             streamVideo.style.display = 'block';
             showStreamingUI();
+            startSafetyDetection(remoteStream);
             // Video will auto-play muted, loadedmetadata handler shows unmute overlay
         }
     };
@@ -1049,12 +1301,16 @@ function showStreamingUI() {
         if (isMobile) {
             console.log('Stream UI activated (mobile device detected)');
         }
+
+        addSafetyEvent('Stream live', 'Viewer started receiving the camera stream');
     }
 }
 
 // Handle stream ended
 function handleStreamEnded() {
+    const wasReceivingStream = isReceivingStream;
     isReceivingStream = false;
+    stopSafetyDetection();
 
     // Reset connection state machine
     connectionState = 'idle';
@@ -1105,7 +1361,37 @@ function handleStreamEnded() {
     cameraStatusDot.style.background = '#6b7280';
     cameraStatusDot.style.boxShadow = 'none';
     cameraStatusText.textContent = 'Waiting for stream...';
+
+    if (wasReceivingStream) {
+        recordStreamOfflineEvent('Camera stream stopped or connection closed');
+    }
 }
+
+if (safetyDetectionToggle) {
+    safetyDetectionToggle.checked = safetyDetectionEnabled;
+    safetyDetectionToggle.addEventListener('change', () => {
+        safetyDetectionEnabled = safetyDetectionToggle.checked;
+        localStorage.setItem('safetyDetectionEnabled', String(safetyDetectionEnabled));
+
+        if (safetyDetectionEnabled && remoteStream && isReceivingStream) {
+            addSafetyEvent('Detection enabled', 'Local motion and noise monitoring resumed');
+            startSafetyDetection(remoteStream);
+        } else {
+            addSafetyEvent('Detection paused', 'Local motion and noise monitoring stopped');
+            stopSafetyDetection();
+        }
+    });
+}
+
+if (clearEventsBtn) {
+    clearEventsBtn.addEventListener('click', () => {
+        safetyEvents = [];
+        renderSafetyEvents();
+    });
+}
+
+renderSafetyEvents();
+resetSafetyMeters();
 
 // Mute button handler
 muteBtn.addEventListener('click', () => {
