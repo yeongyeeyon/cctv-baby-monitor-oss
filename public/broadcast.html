@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="description" content="CCTV Baby Monitor - Broadcast your camera">
+    <title>Baby Monitor - Broadcast</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="css/style.css">
+    <style>
+        /* Make broadcast page scrollable */
+        body {
+            overflow-y: auto !important;
+            align-items: flex-start !important;
+            padding: 20px 0;
+        }
+
+        .broadcast-container {
+            width: 100%;
+            max-width: 900px;
+            padding: 20px;
+        }
+
+        .video-preview {
+            width: 100%;
+            aspect-ratio: 16/9;
+            background: linear-gradient(135deg, #1a1a2e, #16213e);
+            border-radius: 16px;
+            overflow: hidden;
+            position: relative;
+            margin-bottom: 24px;
+        }
+
+        .video-preview video {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transform: scaleX(1); /* Normal orientation for rear camera */
+        }
+
+        /* Mobile-specific adjustments */
+        @media (max-width: 768px) {
+            .broadcast-container {
+                padding: 12px;
+            }
+
+            .video-preview {
+                border-radius: 12px;
+                margin-bottom: 16px;
+            }
+
+            .controls {
+                flex-direction: column;
+                gap: 12px;
+            }
+
+            .camera-select {
+                width: 100%;
+                min-width: auto;
+            }
+
+            .btn-broadcast {
+                width: 100%;
+                justify-content: center;
+                padding: 16px;
+                font-size: 1.1rem;
+            }
+
+            .dashboard-header {
+                flex-direction: column;
+                gap: 12px;
+                text-align: center;
+            }
+
+            .dashboard-header > div {
+                flex-direction: column;
+                width: 100%;
+            }
+
+            .nav-link,
+            .btn-logout {
+                width: 100%;
+                text-align: center;
+            }
+        }
+
+        /* Prevent screen sleep during streaming */
+        body.streaming {
+            -webkit-touch-callout: none;
+            -webkit-user-select: none;
+        }
+
+        .video-preview canvas {
+            display: none;
+        }
+
+        .controls {
+            display: flex;
+            gap: 16px;
+            flex-wrap: wrap;
+            margin-bottom: 24px;
+        }
+
+        .btn-broadcast {
+            padding: 14px 28px;
+            background: linear-gradient(135deg, #10b981, #059669);
+            border: none;
+            border-radius: 12px;
+            color: white;
+            font-size: 1rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .btn-broadcast:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 25px rgba(16, 185, 129, 0.4);
+        }
+
+        .btn-broadcast.streaming {
+            background: linear-gradient(135deg, #ef4444, #dc2626);
+        }
+
+        .btn-broadcast.streaming:hover {
+            box-shadow: 0 8px 25px rgba(239, 68, 68, 0.4);
+        }
+
+        .btn-broadcast:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        .camera-select {
+            padding: 14px 20px;
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid var(--glass-border);
+            border-radius: 12px;
+            color: var(--text-primary);
+            font-size: 1rem;
+            min-width: 200px;
+            cursor: pointer;
+        }
+
+        .camera-select option {
+            background: #1a1a2e;
+            color: white;
+        }
+
+        .status-panel {
+            background: var(--glass-bg);
+            backdrop-filter: blur(20px);
+            border: 1px solid var(--glass-border);
+            border-radius: 16px;
+            padding: 20px;
+        }
+
+        .status-item {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 12px 0;
+            border-bottom: 1px solid var(--glass-border);
+        }
+
+        .status-item:last-child {
+            border-bottom: none;
+        }
+
+        .status-dot {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: #6b7280;
+        }
+
+        .status-dot.active {
+            background: #10b981;
+            box-shadow: 0 0 10px #10b981;
+            animation: pulse-dot 2s ease-in-out infinite;
+        }
+
+        @keyframes pulse-dot {
+
+            0%,
+            100% {
+                opacity: 1;
+            }
+
+            50% {
+                opacity: 0.5;
+            }
+        }
+
+        .status-label {
+            color: var(--text-secondary);
+            font-size: 0.9rem;
+        }
+
+        .status-value {
+            margin-left: auto;
+            font-weight: 600;
+        }
+
+        .nav-link {
+            color: var(--accent-light);
+            text-decoration: none;
+            font-size: 0.9rem;
+            transition: color 0.3s ease;
+        }
+
+        .nav-link:hover {
+            color: var(--accent);
+        }
+
+        /* Viewer List Panel */
+        .viewer-list-panel {
+            background: var(--glass-bg);
+            backdrop-filter: blur(20px);
+            border: 1px solid var(--glass-border);
+            border-radius: 16px;
+            padding: 20px;
+            margin-top: 24px;
+        }
+
+        .viewer-list-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 16px;
+        }
+
+        .viewer-list-header h3 {
+            margin: 0;
+            font-size: 1.1rem;
+            color: var(--text-primary);
+        }
+
+        .toggle-viewer-list {
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid var(--glass-border);
+            border-radius: 8px;
+            width: 36px;
+            height: 36px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        .toggle-viewer-list:hover {
+            background: rgba(255, 255, 255, 0.1);
+        }
+
+        .toggle-viewer-list svg {
+            width: 24px;
+            height: 24px;
+            fill: var(--text-primary);
+            transition: transform 0.3s ease;
+        }
+
+        .toggle-viewer-list.collapsed svg {
+            transform: rotate(-90deg);
+        }
+
+        .viewer-list-content {
+            max-height: 300px;
+            overflow-y: auto;
+            transition: max-height 0.3s ease;
+        }
+
+        .viewer-list-content.collapsed {
+            max-height: 0;
+            overflow: hidden;
+        }
+
+        .viewer-list-empty {
+            color: var(--text-secondary);
+            text-align: center;
+            padding: 20px;
+            font-size: 0.9rem;
+        }
+
+        .viewer-item {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 12px;
+            background: rgba(255, 255, 255, 0.03);
+            border-radius: 10px;
+            margin-bottom: 8px;
+            transition: background 0.3s ease;
+        }
+
+        .viewer-item:hover {
+            background: rgba(255, 255, 255, 0.06);
+        }
+
+        .viewer-item:last-child {
+            margin-bottom: 0;
+        }
+
+        .viewer-status-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: #10b981;
+            box-shadow: 0 0 10px #10b981;
+            animation: pulse-dot 2s ease-in-out infinite;
+        }
+
+        .viewer-info {
+            flex: 1;
+        }
+
+        .viewer-id {
+            font-size: 0.9rem;
+            color: var(--text-primary);
+            font-weight: 500;
+        }
+
+        .viewer-connection {
+            font-size: 0.75rem;
+            color: var(--text-secondary);
+            margin-top: 2px;
+        }
+
+        .viewer-quality {
+            font-size: 0.75rem;
+            padding: 4px 8px;
+            background: rgba(16, 185, 129, 0.2);
+            color: #10b981;
+            border-radius: 6px;
+            font-weight: 600;
+        }
+
+        /* Scrollbar styling */
+        .viewer-list-content::-webkit-scrollbar {
+            width: 8px;
+        }
+
+        .viewer-list-content::-webkit-scrollbar-track {
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 4px;
+        }
+
+        .viewer-list-content::-webkit-scrollbar-thumb {
+            background: rgba(255, 255, 255, 0.2);
+            border-radius: 4px;
+        }
+
+        .viewer-list-content::-webkit-scrollbar-thumb:hover {
+            background: rgba(255, 255, 255, 0.3);
+        }
+    </style>
+</head>
+
+<body>
+    <div class="bg-animation"></div>
+
+    <div class="broadcast-container">
+        <header class="dashboard-header">
+            <h1>📹 Camera Broadcast</h1>
+            <div style="display: flex; gap: 16px; align-items: center;">
+                <a href="/dashboard.html" class="nav-link">← Back to Dashboard</a>
+                <button class="btn-logout" id="logoutBtn">Sign Out</button>
+            </div>
+        </header>
+
+        <div class="video-preview">
+            <video id="videoPreview" autoplay muted playsinline></video>
+            <canvas id="frameCanvas"></canvas>
+        </div>
+
+        <div class="controls">
+            <select id="cameraSelect" class="camera-select">
+                <option value="">Select Camera...</option>
+            </select>
+            <select id="micSelect" class="camera-select">
+                <option value="">No Microphone</option>
+            </select>
+            <button id="broadcastBtn" class="btn-broadcast" disabled>
+                <span id="broadcastIcon">▶</span>
+                <span id="broadcastText">Start Streaming</span>
+            </button>
+        </div>
+
+        <div class="status-panel">
+            <div class="status-item">
+                <span class="status-dot" id="connectionDot"></span>
+                <span class="status-label">WebSocket</span>
+                <span class="status-value" id="connectionStatus">Disconnected</span>
+            </div>
+            <div class="status-item">
+                <span class="status-dot" id="streamDot"></span>
+                <span class="status-label">Stream</span>
+                <span class="status-value" id="streamStatus">Not streaming</span>
+            </div>
+            <div class="status-item">
+                <span class="status-dot" id="audioDot"></span>
+                <span class="status-label">Audio</span>
+                <span class="status-value" id="audioStatus">Not capturing</span>
+            </div>
+            <div class="status-item">
+                <span class="status-dot"></span>
+                <span class="status-label">Viewers</span>
+                <span class="status-value" id="viewerCount">0</span>
+            </div>
+        </div>
+
+        <div class="viewer-list-panel">
+            <div class="viewer-list-header">
+                <h3>Connected Viewers (<span id="viewerListCount">0</span>)</h3>
+                <button class="toggle-viewer-list" id="toggleViewerList">
+                    <svg id="toggleIcon" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                        <path d="M7 10l5 5 5-5z"/>
+                    </svg>
+                </button>
+            </div>
+            <div class="viewer-list-content" id="viewerListContent">
+                <div class="viewer-list-empty">No viewers connected yet</div>
+            </div>
+        </div>
+    </div>
+
+    <script src="js/broadcast.js"></script>
+</body>
+
+</html>

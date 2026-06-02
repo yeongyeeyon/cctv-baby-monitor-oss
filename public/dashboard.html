@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="description" content="CCTV Baby Monitor Dashboard - View your camera feeds">
+    <title>Baby Monitor - Dashboard</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="css/style.css">
+    <style>
+        .stream-image {
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+            display: none;
+        }
+
+        .stream-image.active {
+            display: block;
+        }
+
+        .camera-feed .camera-icon.hidden {
+            display: none;
+        }
+
+        .offline-message {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            text-align: center;
+            color: var(--text-secondary);
+        }
+
+        .offline-message svg {
+            width: 48px;
+            height: 48px;
+            fill: var(--text-secondary);
+            opacity: 0.5;
+            margin-bottom: 12px;
+        }
+
+        .offline-message p {
+            font-size: 0.9rem;
+        }
+
+        .connection-indicator {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 0.8rem;
+            color: var(--text-secondary);
+        }
+
+        .connection-indicator .dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #6b7280;
+        }
+
+        .connection-indicator .dot.connected {
+            background: #10b981;
+            box-shadow: 0 0 8px #10b981;
+        }
+
+        /* Fullscreen styles */
+        .camera-card {
+            position: relative;
+        }
+
+        .fullscreen-btn {
+            position: absolute;
+            bottom: 16px;
+            right: 16px;
+            width: 44px;
+            height: 44px;
+            background: rgba(0, 0, 0, 0.6);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 10px;
+            color: white;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.3s ease;
+            z-index: 10;
+        }
+
+        .fullscreen-btn:hover {
+            background: rgba(0, 0, 0, 0.8);
+            transform: scale(1.1);
+        }
+
+        .fullscreen-btn svg {
+            width: 20px;
+            height: 20px;
+            fill: white;
+        }
+
+        .camera-card:fullscreen,
+        .camera-card:-webkit-full-screen {
+            background: #000;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .camera-card:fullscreen .camera-feed,
+        .camera-card:-webkit-full-screen .camera-feed {
+            flex: 1;
+            border-radius: 0;
+            aspect-ratio: unset;
+        }
+
+        .camera-card:fullscreen .camera-info,
+        .camera-card:-webkit-full-screen .camera-info {
+            background: rgba(0, 0, 0, 0.8);
+            padding: 16px 24px;
+        }
+
+        .camera-card:fullscreen .stream-image,
+        .camera-card:-webkit-full-screen .stream-image {
+            object-fit: contain;
+        }
+
+        /* Video element fullscreen - show full video (contain) not cropped (cover) */
+        .camera-card:fullscreen #streamVideo,
+        .camera-card:-webkit-full-screen #streamVideo {
+            object-fit: contain;
+        }
+
+        /* Audio controls */
+        .audio-controls {
+            position: absolute;
+            bottom: 16px;
+            left: 16px;
+            display: flex;
+            gap: 8px;
+            z-index: 10;
+        }
+
+        .audio-btn {
+            width: 44px;
+            height: 44px;
+            background: rgba(0, 0, 0, 0.6);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 10px;
+            color: white;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.3s ease;
+        }
+
+        .audio-btn:hover {
+            background: rgba(0, 0, 0, 0.8);
+        }
+
+        .audio-btn.muted {
+            background: rgba(239, 68, 68, 0.6);
+        }
+
+        .audio-btn svg {
+            width: 20px;
+            height: 20px;
+            fill: white;
+        }
+
+        .volume-slider {
+            width: 100px;
+            height: 44px;
+            background: rgba(0, 0, 0, 0.6);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 10px;
+            padding: 0 12px;
+            display: flex;
+            align-items: center;
+        }
+
+        .volume-slider input {
+            width: 100%;
+            height: 4px;
+            appearance: none;
+            -webkit-appearance: none;
+            background: rgba(255, 255, 255, 0.3);
+            border-radius: 2px;
+            outline: none;
+        }
+
+        .volume-slider input::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 14px;
+            height: 14px;
+            background: white;
+            border-radius: 50%;
+            cursor: pointer;
+        }
+
+        /* Quality selector */
+        .quality-selector {
+            background: rgba(0, 0, 0, 0.6);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 10px;
+            padding: 0 8px;
+            display: flex;
+            align-items: center;
+        }
+
+        .quality-selector select {
+            background: transparent;
+            border: none;
+            color: white;
+            font-size: 12px;
+            font-family: inherit;
+            cursor: pointer;
+            outline: none;
+            padding: 8px 4px;
+            appearance: none;
+            -webkit-appearance: none;
+            -moz-appearance: none;
+        }
+
+        .quality-selector select option {
+            background: #1f2937;
+            color: white;
+        }
+
+        .quality-selector::after {
+            content: '▼';
+            font-size: 8px;
+            color: rgba(255, 255, 255, 0.6);
+            pointer-events: none;
+            margin-left: 4px;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="bg-animation"></div>
+
+    <div class="dashboard-container">
+        <header class="dashboard-header">
+            <h1>🍼 Baby Monitor</h1>
+            <div class="connection-indicator">
+                <span class="dot" id="wsDot"></span>
+                <span id="wsStatus">Connecting...</span>
+            </div>
+        </header>
+
+        <section class="camera-grid">
+            <article class="camera-card" id="cameraCard">
+                <div class="camera-feed" id="mainCameraFeed">
+                    <span class="live-badge" id="liveBadge" style="display: none;">Live</span>
+                    <img id="streamImage" class="stream-image" alt="Camera Stream">
+                    <div class="offline-message" id="offlineMessage">
+                        <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                            <path
+                                d="M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z" />
+                        </svg>
+                        <p>No active stream</p>
+                        <p style="font-size: 0.8rem; opacity: 0.7;">Open Broadcast page to start streaming</p>
+                    </div>
+
+                    <!-- Audio Controls -->
+                    <div class="audio-controls" id="audioControls" style="display: none;">
+                        <button class="audio-btn" id="muteBtn" title="Toggle Sound">
+                            <svg id="volumeIcon" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                                <path
+                                    d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z" />
+                            </svg>
+                        </button>
+                        <div class="volume-slider">
+                            <input type="range" id="volumeSlider" min="0" max="100" value="80">
+                        </div>
+                        <!-- Quality Selector -->
+                        <div class="quality-selector" id="qualitySelector">
+                            <select id="qualitySelect" title="Stream Quality">
+                                <option value="low">Low (Stable)</option>
+                                <option value="medium" selected>Medium</option>
+                                <option value="high">High (HD)</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <!-- Fullscreen Button -->
+                    <button class="fullscreen-btn" id="fullscreenBtn" title="Fullscreen">
+                        <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                            <path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z" />
+                        </svg>
+                    </button>
+                </div>
+                <div class="camera-info">
+                    <h3 class="camera-name">Baby Camera</h3>
+                    <div class="camera-status">
+                        <span class="status-dot" id="cameraStatusDot"></span>
+                        <span id="cameraStatusText">Waiting for stream...</span>
+                    </div>
+                    <div class="camera-status" id="networkInfo" style="font-size: 0.75rem; opacity: 0.7; margin-top: 4px; display: none;">
+                        <span id="networkInfoText"></span>
+                    </div>
+                </div>
+            </article>
+        </section>
+    </div>
+
+    <script src="js/dashboard.js"></script>
+</body>
+
+</html>

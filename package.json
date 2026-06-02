@@ -1,0 +1,31 @@
+{
+  "name": "cctv-baby-monitor",
+  "version": "1.0.0",
+  "description": "CCTV Baby Monitor with authentication",
+  "main": "server.js",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yeongyeeyon/cctv-baby-monitor-oss.git"
+  },
+  "bugs": {
+    "url": "https://github.com/yeongyeeyon/cctv-baby-monitor-oss/issues"
+  },
+  "homepage": "https://github.com/yeongyeeyon/cctv-baby-monitor-oss#readme",
+  "engines": {
+    "node": ">=18.x",
+    "npm": ">=9.x"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js",
+    "tunnel": "npx ngrok http 3000"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "express": "^4.18.2",
+    "express-session": "^1.17.3",
+    "memorystore": "^1.6.7",
+    "ws": "^8.14.2"
+  }
+}
